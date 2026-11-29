@@ -1,0 +1,88 @@
+name: Spike - Compiler on macOS and Windows
+
+# Phase 4 of the packaging plan (docs/dev/technical/packaging.md): does the compiler (TVM with a static LLVM, oneDNN) build and
+# pass its tests on macOS arm64 and Windows (x64, arm64)? Runs manually (a workflow_dispatch needs the file on the default
+# branch) and on pushes that change this file or the LLVM script; the logs show what is left to port.
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - .github/workflows/spike-compiler.yml
+      - scripts/ci/build-llvm.sh
+
+permissions:
+  contents: read
+
+env:
+  LLVM_VERSION: 21.1.0
+
+jobs:
+  compiler:
+    name: Compiler (${{ matrix.platform }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: darwin-arm64
+            os: macos-latest
+            llvm: ~/llvm
+          - platform: win32-x64
+            os: windows-latest
+            llvm: C:/llvm
+          - platform: win32-arm64
+            os: windows-11-arm
+            llvm: C:/llvm
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Install Ninja (if missing)
+        run: command -v ninja || pipx install ninja || python3 -m pip install ninja || python -m pip install ninja
+      - name: Set Up MSVC (Windows)
+        if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.platform == 'win32-arm64' && 'arm64' || 'x64' }}
+      - name: Install libomp (macOS: Apple's clang has no OpenMP)
+        if: runner.os == 'macOS'
+        run: brew install libomp
+      - name: Restore LLVM
+        id: llvm
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ matrix.llvm }}
+          key: llvm-${{ env.LLVM_VERSION }}-${{ matrix.platform }}-${{ hashFiles('scripts/ci/build-llvm.sh') }}
+      - name: Build LLVM (not cached)
+        if: steps.llvm.outputs.cache-hit != 'true'
+        run: scripts/ci/build-llvm.sh "$(eval echo ${{ matrix.llvm }})" "$LLVM_VERSION"
+      - name: Save LLVM (not cached)
+        if: steps.llvm.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ matrix.llvm }}
+          key: llvm-${{ env.LLVM_VERSION }}-${{ matrix.platform }}-${{ hashFiles('scripts/ci/build-llvm.sh') }}
+      - name: Configure
+        run: |
+          llvm=$(eval echo ${{ matrix.llvm }})
+          extra=()
+          if [ "${{ runner.os }}" = macOS ]; then
+            extra=(-DCMAKE_OSX_DEPLOYMENT_TARGET=13.3 -DOpenMP_ROOT="$(brew --prefix libomp)")
+          else
+            extra=(-DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl)
+          fi
+          cmake --preset conf-release-static-deps -B build -G Ninja -DMDL_LLVM_CONFIG="$llvm/bin/llvm-config" \
+            -DMDL_REQUIRE_THIRD_PARTY_LICENSES=ON "${extra[@]}"
+      # (no --parallel limit: the log of the first error is what the spike is for; keep going to see all of them)
+      - name: Build (keep going)
+        run: cmake --build build --parallel -- -k 0
+      - name: Test
+        if: always()
+        run: ctest --test-dir build --build-config Release --output-on-failure --parallel 4
