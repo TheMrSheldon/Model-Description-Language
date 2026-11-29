@@ -51,7 +51,7 @@ jobs:
         uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: ${{ matrix.platform == 'win32-arm64' && 'arm64' || 'x64' }}
-      - name: Install libomp (macOS: Apple's clang has no OpenMP)
+      - name: "Install libomp (macOS, whose clang has no OpenMP)"
         if: runner.os == 'macOS'
         run: brew install libomp
       - name: Restore LLVM
