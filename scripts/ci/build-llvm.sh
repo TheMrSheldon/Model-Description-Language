@@ -27,7 +27,7 @@ cmake -S "$work/llvm-project/llvm" -B "$work/build" -G Ninja \
 cmake --build "$work/build" --parallel
 cmake --install "$work/build" --strip
 # Only llvm-config is needed of the tools (TVM asks it for the libraries): the others are 1 GB that the cache need not keep.
-find "$prefix/bin" -mindepth 1 ! -name llvm-config -delete
+find "$prefix/bin" -mindepth 1 ! -name 'llvm-config*' -delete
 # The license goes with the binaries that contain LLVM (cmake/ThirdParty.cmake looks for it next to llvm-config).
 mkdir -p "$prefix/share/doc/llvm"
 cp "$work/llvm-project/llvm/LICENSE.TXT" "$prefix/share/doc/llvm/LICENSE.TXT"

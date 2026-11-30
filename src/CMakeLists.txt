@@ -76,6 +76,16 @@ if(MDL_ENABLE_COMPILER)
 	else()
 		set(MDL_TVM_USE_LLVM ON)
 	endif()
+	# macOS: libc++ does not include <type_traits> where TVM's headers expect it, and Apple's clang has no OpenMP of its own
+	# (libomp, e.g. Homebrew's: -DOpenMP_ROOT=$(brew --prefix libomp)); TVM adds only the flags and the library of
+	# OpenMP, not its include directory.
+	if(APPLE)
+		add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:SHELL:-include type_traits>")
+		find_package(OpenMP COMPONENTS CXX)
+		if(OpenMP_CXX_INCLUDE_DIRS)
+			include_directories(SYSTEM ${OpenMP_CXX_INCLUDE_DIRS})
+		endif()
+	endif()
 	# TVM
 	# - Optimized kernels (GEMM, softmax, layer norm, ...) come from kernel packages (oneDNN: kernels/onednn), so TVM's
 	#   BLAS contrib is not needed.
